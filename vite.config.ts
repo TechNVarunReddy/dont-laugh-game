@@ -9,6 +9,8 @@ const mpVersion = JSON.parse(
 
 // https://vite.dev/config/
 export default defineConfig({
+  // GitHub Pages serves the site from /<repo>/; locally it's /
+  base: process.env.BASE_PATH ?? '/',
   plugins: [react(), tailwindcss()],
   define: {
     __MP_VERSION__: JSON.stringify(mpVersion),
