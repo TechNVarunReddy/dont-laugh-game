@@ -10,6 +10,10 @@ No video is recorded or uploaded, and there is no backend.
 
 ## Run it
 
+**Windows, easiest:** double-click `start-game.bat`. It installs everything the first time and opens the game in your browser. Keep its window open while you play.
+
+**Any OS, manually:**
+
 Requires Node.js 18+ (tested on Node 22).
 
 ```bash
