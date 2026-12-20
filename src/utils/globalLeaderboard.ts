@@ -32,7 +32,10 @@ interface Row {
 }
 
 function headers(extra: Record<string, string> = {}): HeadersInit {
-  return { apikey: KEY!, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', ...extra }
+  const h: Record<string, string> = { apikey: KEY!, 'Content-Type': 'application/json', ...extra }
+  // Legacy "anon" keys are JWTs and also go in Authorization. New "sb_publishable_..." keys only use apikey.
+  if (KEY!.startsWith('eyJ')) h.Authorization = `Bearer ${KEY}`
+  return h
 }
 
 const isDifficulty = (d: string): d is Difficulty => d in DIFFICULTIES
