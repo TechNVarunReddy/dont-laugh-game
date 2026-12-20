@@ -1,0 +1,4 @@
+# This folder is the finished website: tell Netlify there is nothing to build.
+[build]
+  command = "echo 'Static site - nothing to build'"
+  publish = "."
