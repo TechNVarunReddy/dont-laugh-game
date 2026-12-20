@@ -94,9 +94,15 @@ Out of the box, scores are stored per device, and friends compare via challenge 
 
 1. Create a free project at https://supabase.com.
 2. In the SQL Editor, run [`supabase.sql`](supabase.sql). It creates the `scores` table with sanity checks and read/insert-only access.
-3. Copy `.env.example` to `.env.local` and fill in your project URL and **anon** key (Project Settings > API).
-   For GitHub Pages, add them as repository secrets and expose them in the build step of `.github/workflows/deploy.yml`.
-4. Rebuild. A **Global** tab appears on the leaderboards, and players can opt out of posting with a checkbox.
+3. Copy your **Project URL** and **publishable** key (`sb_publishable_...`, or the legacy `anon` key) from Project Settings > API Keys.
+4. Either:
+   - **No rebuild (e.g. Netlify Drop):** open `config.json` next to `index.html` in the built site, fill in
+     `"supabaseUrl"` and `"supabaseKey"`, then redeploy the folder; or
+   - **At build time:** copy `.env.example` to `.env.local` and fill it in (for GitHub Pages, add them as repository
+     secrets; `deploy.yml` already passes them to the build).
+5. A **Global** tab appears on the leaderboards, and players can opt out of posting with a checkbox.
+
+Never use the **secret / service_role** key. The game detects one, refuses to use it, and logs an error.
 
 Only the player name, score and round settings are sent; never any video or images.
 The anon key is public by design. Because there are no accounts, a determined cheater could post fake scores

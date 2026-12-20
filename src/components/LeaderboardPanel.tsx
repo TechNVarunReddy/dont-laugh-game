@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Globe, LoaderCircle, RotateCw, Smartphone } from 'lucide-react'
 import Leaderboard from './Leaderboard'
 import type { LeaderboardEntry } from '../utils/storage'
-import { fetchGlobal, isGlobalEnabled } from '../utils/globalLeaderboard'
+import { fetchGlobal, useGlobalEnabled } from '../utils/globalLeaderboard'
 
 interface Props {
   local: LeaderboardEntry[]
@@ -14,6 +14,7 @@ interface Props {
 
 /** "This device" vs "Global" leaderboard tabs. Global only appears when configured. */
 export default function LeaderboardPanel({ local, highlightId, limit = 10, onClearLocal }: Props) {
+  const isGlobalEnabled = useGlobalEnabled()
   const [tab, setTab] = useState<'device' | 'global'>('device')
   const [global, setGlobal] = useState<LeaderboardEntry[] | null>(null)
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
@@ -29,8 +30,8 @@ export default function LeaderboardPanel({ local, highlightId, limit = 10, onCle
   }, [])
 
   useEffect(() => {
-    if (tab === 'global' && global === null && state === 'idle') void load()
-  }, [tab, global, state, load])
+    if (tab === 'global' && isGlobalEnabled && global === null && state === 'idle') void load()
+  }, [tab, isGlobalEnabled, global, state, load])
 
   return (
     <div>
@@ -52,12 +53,17 @@ export default function LeaderboardPanel({ local, highlightId, limit = 10, onCle
 
       {tab === 'device' ? (
         <Leaderboard entries={local} highlightId={highlightId} limit={limit} onClear={onClearLocal} />
+      ) : isGlobalEnabled === null ? (
+        <div className="glass grid place-items-center p-10 text-slate-400">
+          <LoaderCircle className="animate-spin" />
+        </div>
       ) : !isGlobalEnabled ? (
         <div className="glass p-6 text-sm text-slate-400">
           <p className="font-display text-base font-semibold text-white">Global leaderboard isn't connected yet</p>
           <p className="mt-2">
-            The worldwide leaderboard needs a small free database. Whoever runs this site adds a Supabase URL and key (see the README, "Global
-            leaderboard") and it lights up here. Until then, use "Challenge a friend" links to compare scores.
+            The worldwide leaderboard needs a small free database. Whoever runs this site fills in config.json with a Supabase URL and
+            publishable key (see the README, "Global leaderboard") and it lights up here. Until then, use "Challenge a friend" links to
+            compare scores.
           </p>
         </div>
       ) : state === 'loading' && !global ? (

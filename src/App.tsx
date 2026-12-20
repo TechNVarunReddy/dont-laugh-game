@@ -24,7 +24,7 @@ import {
   saveVersusNames,
 } from './utils/storage'
 import type { Challenge, LeaderboardEntry, Stats } from './utils/storage'
-import { isGlobalEnabled, submitGlobal } from './utils/globalLeaderboard'
+import { loadGlobalConfig, submitGlobal } from './utils/globalLeaderboard'
 import { sound } from './utils/sound'
 
 // Pages that pull in MediaPipe (~400 KB) load only when needed.
@@ -138,14 +138,18 @@ export default function App() {
       setFinished({ result, isPersonalBest, entryId: entry.id })
       setPage('results')
 
-      if (!isGlobalEnabled) setGlobalStatus('off')
-      else if (!globalOptIn) setGlobalStatus('disabled')
-      else {
+      setGlobalStatus('off')
+      void loadGlobalConfig().then((enabled) => {
+        if (!enabled) return
+        if (!globalOptIn) {
+          setGlobalStatus('disabled')
+          return
+        }
         setGlobalStatus('sending')
         submitGlobal(result)
           .then(() => setGlobalStatus('sent'))
           .catch(() => setGlobalStatus('error'))
-      }
+      })
     },
     [globalOptIn, versusResults],
   )

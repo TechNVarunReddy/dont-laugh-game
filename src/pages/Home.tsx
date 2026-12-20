@@ -26,7 +26,7 @@ import DetectionPreview from '../components/DetectionPreview'
 import LeaderboardPanel from '../components/LeaderboardPanel'
 import ShareChallenge from '../components/ShareChallenge'
 import { DAILY_SETTINGS, DIFFICULTIES, DURATIONS, formatTime, GAME_TYPES, todayKey } from '../utils/gameConfig'
-import { isGlobalEnabled } from '../utils/globalLeaderboard'
+import { useGlobalEnabled } from '../utils/globalLeaderboard'
 import type { ContentMode, Difficulty, GameSettings, GameType } from '../utils/gameConfig'
 import type { Challenge, LeaderboardEntry, Stats } from '../utils/storage'
 import { getCameraSupportError } from '../hooks/useWebcam'
@@ -74,6 +74,7 @@ const STEPS = [
 export default function Home(props: Props) {
   const { settings, onSettingsChange, stats, leaderboard, friendChallenge } = props
   const set = (patch: Partial<GameSettings>) => onSettingsChange({ ...settings, ...patch })
+  const isGlobalEnabled = useGlobalEnabled() === true
   const supportError = getCameraSupportError()
   const winRate = stats.gamesPlayed ? Math.round((stats.wins / stats.gamesPlayed) * 100) : 0
   const bestEntry = leaderboard.find((e) => !e.friend)
