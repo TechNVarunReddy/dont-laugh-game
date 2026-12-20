@@ -1,14 +1,18 @@
 import { motion } from 'framer-motion'
-import { Clock, Gauge, House, Laugh, MessageSquareText, RotateCcw, Sparkles, TriangleAlert, Trophy, Zap } from 'lucide-react'
+import { Clock, Gauge, Globe, House, Laugh, MessageSquareText, RotateCcw, Sparkles, TriangleAlert, Trophy, Zap } from 'lucide-react'
 import type { ReactNode } from 'react'
 import Navbar from '../components/Navbar'
 import SoundToggle from '../components/SoundToggle'
 import ResultEffects from '../components/ResultScreen'
-import Leaderboard from '../components/Leaderboard'
+import LeaderboardPanel from '../components/LeaderboardPanel'
 import ShareChallenge from '../components/ShareChallenge'
-import { DIFFICULTIES, formatTime } from '../utils/gameConfig'
+import PokerFaceReport from '../components/PokerFaceReport'
+import ResultCardButtons from '../components/ResultCardButtons'
+import { DIFFICULTIES, formatTime, GAME_TYPES } from '../utils/gameConfig'
 import type { GameResult } from '../utils/gameConfig'
 import type { LeaderboardEntry, Stats } from '../utils/storage'
+
+export type GlobalStatus = 'off' | 'disabled' | 'sending' | 'sent' | 'error'
 
 interface Props {
   result: GameResult
@@ -16,22 +20,31 @@ interface Props {
   isPersonalBest: boolean
   leaderboard: LeaderboardEntry[]
   entryId: string
-  playerName: string
+  globalStatus: GlobalStatus
   soundOn: boolean
   onToggleSound: () => void
   onPlayAgain: () => void
   onHome: () => void
 }
 
-export default function Results({ result, stats, isPersonalBest, leaderboard, entryId, playerName, soundOn, onToggleSound, onPlayAgain, onHome }: Props) {
-  const won = result.outcome === 'win'
+export default function Results({ result, stats, isPersonalBest, leaderboard, entryId, globalStatus, soundOn, onToggleSound, onPlayAgain, onHome }: Props) {
   const { settings } = result
+  const endless = settings.gameType === 'endless'
+  const won = result.outcome === 'win'
   const rank = leaderboard.findIndex((e) => e.id === entryId) + 1
   const contentWord = settings.mode === 'memes' ? 'Memes' : 'Jokes'
+  const cfg = DIFFICULTIES[settings.difficulty]
+
+  const title = endless ? (won ? 'UNBREAKABLE! 🗿' : 'CRACKED! 😂') : won ? 'YOU SURVIVED! 🏆' : 'YOU LAUGHED! 😂'
+  const subtitle = endless
+    ? `Endless run: ${formatTime(result.survivedMs)} of pure poker face.`
+    : won
+      ? 'Congratulations! You controlled your facial expressions.'
+      : 'Your face betrayed you!'
 
   return (
     <div className="relative min-h-screen">
-      <ResultEffects outcome={result.outcome} />
+      <ResultEffects outcome={won ? 'win' : 'lose'} />
       <Navbar onLogoClick={onHome} right={<SoundToggle on={soundOn} onToggle={onToggleSound} />} />
       <main className="relative z-10 mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
         <motion.div
@@ -48,8 +61,12 @@ export default function Results({ result, stats, isPersonalBest, leaderboard, en
           >
             {won ? <Trophy className="h-10 w-10 text-white" /> : <Laugh className="h-10 w-10 text-white" />}
           </motion.div>
-          <h1 className="font-display text-4xl font-bold text-white sm:text-6xl">{won ? 'YOU SURVIVED! 🏆' : 'YOU LAUGHED! 😂'}</h1>
-          <p className="mt-3 text-lg text-slate-300">{won ? 'Congratulations! You controlled your facial expressions.' : 'Your face betrayed you!'}</p>
+          <p className="chip mx-auto mb-3 text-slate-300">
+            {result.player || 'You'} · {GAME_TYPES[settings.gameType].label}
+            {result.day ? ` · ${result.day}` : ''}
+          </p>
+          <h1 className="font-display text-4xl font-bold text-white sm:text-6xl">{title}</h1>
+          <p className="mt-3 text-lg text-slate-300">{subtitle}</p>
           {isPersonalBest && (
             <motion.p
               initial={{ opacity: 0, y: 10 }}
@@ -69,12 +86,21 @@ export default function Results({ result, stats, isPersonalBest, leaderboard, en
               label={won ? 'Smile warnings' : 'Smile detections'}
               value={won ? result.smileWarnings : result.smileDetections}
             />
-            <Stat icon={<Gauge size={15} />} label="Difficulty" value={`${DIFFICULTIES[settings.difficulty].label} · ${settings.duration}s`} />
+            <Stat icon={<Gauge size={15} />} label="Difficulty" value={`${cfg.label} · ${endless ? '∞' : `${settings.duration}s`}`} />
           </div>
           <div className="mt-3 grid grid-cols-2 gap-3">
             <Stat icon={<Zap size={15} />} label="Score" value={result.score.toLocaleString()} />
-            <Stat icon={<Trophy size={15} />} label="Leaderboard rank" value={rank > 0 ? `#${rank} of ${leaderboard.length}` : '-'} />
+            <Stat icon={<Trophy size={15} />} label="Leaderboard rank (this device)" value={rank > 0 ? `#${rank} of ${leaderboard.length}` : '-'} />
           </div>
+          {globalStatus !== 'off' && (
+            <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+              <Globe size={13} />
+              {globalStatus === 'sending' && 'Submitting to the global leaderboard...'}
+              {globalStatus === 'sent' && 'Score submitted to the global leaderboard.'}
+              {globalStatus === 'error' && 'Could not reach the global leaderboard. Your score is saved on this device.'}
+              {globalStatus === 'disabled' && 'Global submission is off (you can turn it on from the home page).'}
+            </p>
+          )}
 
           {!won && (
             <div className="mx-auto mt-8 max-w-xl rounded-2xl border border-red-400/20 bg-red-500/10 p-5 text-left">
@@ -95,20 +121,35 @@ export default function Results({ result, stats, isPersonalBest, leaderboard, en
             </div>
           )}
 
-          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <button className="btn-primary text-lg" onClick={onPlayAgain} autoFocus>
+          <div className="mt-8 flex flex-col flex-wrap items-center justify-center gap-3 sm:flex-row sm:items-start">
+            <button className="btn-primary w-full text-lg sm:w-auto" onClick={onPlayAgain} autoFocus>
               <RotateCcw size={18} /> {won ? 'Play Again' : 'Try Again'}
             </button>
-            <ShareChallenge
-              challenge={{ name: playerName || 'A friend', survivedMs: result.survivedMs, duration: settings.duration, difficulty: settings.difficulty, won }}
-            />
-            <button className="btn-ghost" onClick={onHome}>
+            {settings.gameType !== 'versus' && (
+              <ShareChallenge
+                className="btn-ghost w-full sm:w-auto"
+                challenge={{
+                  name: result.player || 'A friend',
+                  survivedMs: result.survivedMs,
+                  duration: settings.duration,
+                  difficulty: settings.difficulty,
+                  won,
+                  gameType: settings.gameType,
+                }}
+              />
+            )}
+            <ResultCardButtons result={result} />
+            <button className="btn-ghost w-full sm:w-auto" onClick={onHome}>
               <House size={16} /> Back to Home
             </button>
           </div>
         </motion.div>
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-4">
+        <div className="mt-8">
+          <PokerFaceReport result={result} cfg={cfg} />
+        </div>
+
+        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <MiniStat label="Games played" value={stats.gamesPlayed} />
           <MiniStat label="Wins" value={stats.wins} />
           <MiniStat label="Losses" value={stats.losses} />
@@ -116,13 +157,13 @@ export default function Results({ result, stats, isPersonalBest, leaderboard, en
         </div>
 
         <h2 className="mt-10 mb-4 font-display text-2xl font-bold text-white">Leaderboard</h2>
-        <Leaderboard entries={leaderboard} highlightId={entryId} limit={10} />
+        <LeaderboardPanel local={leaderboard} highlightId={entryId} limit={10} />
       </main>
     </div>
   )
 }
 
-function Stat({ icon, label, value }: { icon: ReactNode; label: string; value: ReactNode }) {
+export function Stat({ icon, label, value }: { icon: ReactNode; label: string; value: ReactNode }) {
   return (
     <div className="rounded-2xl border border-white/5 bg-white/[0.04] p-4 text-left">
       <p className="flex items-center gap-1.5 text-xs text-slate-400">

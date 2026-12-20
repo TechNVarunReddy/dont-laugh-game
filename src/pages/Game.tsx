@@ -9,6 +9,7 @@ import SmileIndicator from '../components/SmileIndicator'
 import GameTimer from '../components/GameTimer'
 import JokeCard from '../components/JokeCard'
 import GameStats from '../components/GameStats'
+import Mascot from '../components/Mascot'
 import { useWebcam } from '../hooks/useWebcam'
 import { useFaceDetection } from '../hooks/useFaceDetection'
 import type { FrameInfo } from '../hooks/useFaceDetection'
@@ -18,6 +19,11 @@ import type { ContentItem } from '../data/content'
 import {
   CALIBRATION_MAX_YAW,
   CALIBRATION_MS,
+  ENDLESS_MAX_MS,
+  ENDLESS_MIN_INTERVAL_MS,
+  ENDLESS_SPEEDUP,
+  GAME_TYPES,
+  todayKey,
   computePoints,
   COUNTDOWN_SECONDS,
   DIFFICULTIES,
@@ -25,7 +31,7 @@ import {
   FIRST_CONTENT_DELAY_MS,
   MULTI_FACE_GRACE_MS,
 } from '../utils/gameConfig'
-import type { GameResult, GameSettings } from '../utils/gameConfig'
+import type { ContentMarker, GameResult, GameSettings, TimelinePoint } from '../utils/gameConfig'
 import {
   BaselineCollector,
   CALIBRATION_SMILE_LIMIT,
@@ -52,7 +58,12 @@ interface LiveState {
 }
 
 interface Props {
+  /** Effective settings (daily already applied). */
   settings: GameSettings
+  /** Name recorded with this round. */
+  player: string
+  /** Shown in the top bar (e.g. versus turn). */
+  banner?: string
   soundOn: boolean
   onToggleSound: () => void
   onExit: () => void
@@ -61,9 +72,11 @@ interface Props {
 
 const UI_UPDATE_MS = 80
 
-export default function Game({ settings, soundOn, onToggleSound, onExit, onFinish }: Props) {
+export default function Game({ settings, player, banner, soundOn, onToggleSound, onExit, onFinish }: Props) {
   const cfg = DIFFICULTIES[settings.difficulty]
-  const totalMs = settings.duration * 1000
+  const endless = settings.gameType === 'endless'
+  const totalMs = endless ? ENDLESS_MAX_MS : settings.duration * 1000
+  const dayKey = useMemo(() => (settings.gameType === 'daily' ? todayKey() : undefined), [settings.gameType])
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -114,9 +127,14 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
     smiles: 0,
     contentShown: 0,
     nextContentAt: FIRST_CONTENT_DELAY_MS,
+    contentInterval: cfg.contentIntervalMs,
+    lastSampleAt: -Infinity,
+    lastHeartbeat: 0,
+    timeline: [] as TimelinePoint[],
+    markers: [] as ContentMarker[],
     ended: false,
   })
-  const deckRef = useRef(new ContentDeck(settings.mode))
+  const deckRef = useRef(new ContentDeck(settings.mode, dayKey ? `daily-${dayKey}` : undefined))
   const currentItemRef = useRef<ContentItem | null>(null)
 
   const flushCounters = useCallback(() => {
@@ -125,10 +143,11 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
   }, [])
 
   // ---------- Timer ----------
-  const showNextContent = useCallback(() => {
+  const showNextContent = useCallback((elapsed: number) => {
     const item = deckRef.current.next()
     currentItemRef.current = item
     setCurrentItem(item)
+    g.current.markers.push({ t: elapsed, item })
     g.current.contentShown++
     flushCounters()
     sound.joke()
@@ -141,13 +160,20 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
       onTick: (elapsed: number) => {
         const s = g.current
         if (elapsed >= s.nextContentAt) {
-          s.nextContentAt = elapsed + cfg.contentIntervalMs
-          showNextContent()
+          s.nextContentAt = elapsed + s.contentInterval
+          // Endless mode: every item arrives a bit sooner than the last.
+          if (endless) s.contentInterval = Math.max(ENDLESS_MIN_INTERVAL_MS, s.contentInterval * ENDLESS_SPEEDUP)
+          showNextContent(elapsed)
+        }
+        // Heartbeat in the last 10 seconds of a timed round.
+        if (!endless && totalMs - elapsed <= 10_000 && elapsed - s.lastHeartbeat >= 1000) {
+          s.lastHeartbeat = elapsed
+          sound.heartbeat()
         }
       },
       onComplete: () => endGameRef.current('win'),
     }),
-    [cfg.contentIntervalMs, showNextContent],
+    [endless, showNextContent, totalMs],
   )
   const timer = useGameTimer(totalMs, timerCallbacks)
   const { start: timerStart, pause: timerPause, resume: timerResume, getElapsed } = timer
@@ -168,8 +194,13 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
       const survivedMs = outcome === 'win' ? totalMs : getElapsed()
       if (outcome === 'win') sound.win()
       else sound.lose()
+      s.timeline.push({ t: survivedMs, s: s.smoother.value })
       const result: GameResult = {
         outcome,
+        player,
+        timeline: s.timeline,
+        markers: s.markers,
+        day: dayKey,
         survivedMs,
         settings,
         contentShown: s.contentShown,
@@ -182,7 +213,7 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
       }
       finishTimeoutRef.current = window.setTimeout(() => onFinish(result), 1600)
     },
-    [getElapsed, onFinish, setPhase, settings, timerPause, totalMs],
+    [dayKey, getElapsed, onFinish, player, setPhase, settings, timerPause, totalMs],
   )
   useEffect(() => {
     endGameRef.current = endGame
@@ -239,9 +270,12 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
     s.smileHeldMs = 0
     s.prevLevel = 'neutral'
     s.nextContentAt = FIRST_CONTENT_DELAY_MS
+    s.contentInterval = cfg.contentIntervalMs
+    s.timeline = []
+    s.markers = []
     setPhase('playing')
     timerStart()
-  }, [countdown, phase, setPhase, timerStart])
+  }, [cfg.contentIntervalMs, countdown, phase, setPhase, timerStart])
 
   const recalibrate = useCallback(() => {
     const s = g.current
@@ -320,6 +354,10 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
             flushCounters()
             sound.smileWarning()
           }
+          if (frame.timestamp - s.lastSampleAt >= 250) {
+            s.lastSampleAt = frame.timestamp
+            s.timeline.push({ t: getElapsed(), s: score })
+          }
           s.smileHeldMs = level === 'smile' ? s.smileHeldMs + dt : 0
           if (s.smileHeldMs >= cfg.confirmMs) endGameRef.current('lose')
         }
@@ -345,7 +383,7 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
         if (ph === 'calibrating') setCalibProgress(Math.min(1, s.calibElapsed / CALIBRATION_MS))
       }
     },
-    [cfg, flushCounters, pauseGame, resumeGame, startCountdown],
+    [cfg, flushCounters, getElapsed, pauseGame, resumeGame, startCountdown],
   )
 
   const cameraLive = webcam.status === 'active'
@@ -435,7 +473,9 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
 
   // ---------- Derived UI ----------
   const remaining = Math.max(0, totalMs - timer.elapsed)
-  const progress = Math.min(1, timer.elapsed / totalMs)
+  // Endless has no finish line: show progress toward the next "minute milestone".
+  const progress = endless ? (timer.elapsed % 60_000) / 60_000 : Math.min(1, timer.elapsed / totalMs)
+  const playingDanger = phase === 'playing' && live.faceCount === 1 ? live.level : 'neutral'
   const points = computePoints(timer.elapsed, settings.difficulty, false)
   const tracking = cameraLive && detector.status === 'ready'
   const meterDisabled = !tracking || live.faceCount !== 1 || phase === 'setup' || phase === 'calibrating'
@@ -594,13 +634,24 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
   }
 
   return (
-    <div ref={rootRef} className="min-h-screen bg-ink">
+    <div ref={rootRef} className="relative min-h-screen bg-ink">
+      {/* Red vignette that pulses while a smile is building */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-0 z-20 transition-opacity duration-200"
+        style={{
+          opacity: playingDanger === 'smile' ? 1 : playingDanger === 'possible' ? 0.45 : 0,
+          background: 'radial-gradient(ellipse at center, transparent 45%, rgba(239,68,68,0.45) 100%)',
+        }}
+      />
       <Navbar
         onLogoClick={handleExit}
         center={
           <>
+            {banner && <span className="chip border-sky-400/30 bg-sky-500/15 font-semibold text-sky-200">{banner}</span>}
+            <span className="chip border-fuchsia-400/30 bg-fuchsia-500/10 text-fuchsia-200">{GAME_TYPES[settings.gameType].label}</span>
             <span className="chip border-purple-400/30 bg-purple-500/10 text-purple-200">{cfg.label}</span>
-            <span className="chip text-slate-300">{settings.duration}s</span>
+            <span className="chip text-slate-300">{endless ? '∞' : `${settings.duration}s`}</span>
             <span className="chip text-slate-300">{settings.mode === 'memes' ? 'Meme mode' : 'Joke mode'}</span>
           </>
         }
@@ -635,7 +686,11 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
         }
       />
 
-      <main className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[1.25fr_1fr] lg:py-8">
+      <motion.main
+        className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[1.25fr_1fr] lg:py-8"
+        animate={playingDanger === 'smile' ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
+        transition={playingDanger === 'smile' ? { repeat: Infinity, duration: 0.35 } : { duration: 0.1 }}
+      >
         {/* LEFT: webcam + detection (on mobile, children are re-ordered so the joke sits right under the camera) */}
         <section className="max-lg:contents lg:space-y-4">
           <div className="order-2 lg:order-none">
@@ -677,8 +732,8 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
         {/* RIGHT: timer, status, jokes */}
         <section className="max-lg:contents lg:space-y-4">
           <div className="glass order-1 flex items-center gap-4 p-4 sm:gap-5 sm:p-5 lg:order-none">
-            <GameTimer remainingMs={remaining} totalMs={totalMs} running={phase === 'playing'} />
-            <div className="min-w-0">
+            <GameTimer remainingMs={endless ? timer.elapsed : remaining} totalMs={endless ? 60_000 : totalMs} running={phase === 'playing'} countUp={endless} />
+            <div className="min-w-0 flex-1">
               <p className="label">Challenge status</p>
               <p
                 className={`mt-1 font-display text-xl font-bold ${
@@ -692,16 +747,20 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
                 {statusText}
               </p>
               <p className="mt-1 text-sm text-slate-400">
-                Survived <span className="font-semibold text-white tabular-nums">{(timer.elapsed / 1000).toFixed(1)}s</span> of {settings.duration}s
+                Survived <span className="font-semibold text-white tabular-nums">{(timer.elapsed / 1000).toFixed(1)}s</span>
+                {endless ? ' and counting' : ` of ${settings.duration}s`}
               </p>
-              <p className="mt-2 text-xs text-slate-500">
-                Lose if you smile for {(cfg.confirmMs / 1000).toFixed(2)}s straight. New {settings.mode === 'memes' ? 'meme' : 'joke'} every{' '}
-                {cfg.contentIntervalMs / 1000}s.
+              <p className="mt-2 hidden text-xs text-slate-500 sm:block">
+                Lose if you smile for {(cfg.confirmMs / 1000).toFixed(2)}s straight.{' '}
+                {endless
+                  ? `Content speeds up every time (now every ${(Math.max(ENDLESS_MIN_INTERVAL_MS, cfg.contentIntervalMs * ENDLESS_SPEEDUP ** Math.max(0, counters.content - 1)) / 1000).toFixed(1)}s).`
+                  : `New ${settings.mode === 'memes' ? 'meme' : 'joke'} every ${cfg.contentIntervalMs / 1000}s.`}
               </p>
             </div>
+            <Mascot level={playingDanger} phase={phase} />
           </div>
           <div className="order-3 lg:order-none">
-            <JokeCard item={currentItem} paused={phase === 'paused'} />
+            <JokeCard item={currentItem} paused={phase === 'paused'} onReveal={() => sound.rimshot()} />
           </div>
         </section>
 
@@ -715,7 +774,7 @@ export default function Game({ settings, soundOn, onToggleSound, onExit, onFinis
             contentLabel={settings.mode === 'memes' ? 'Memes shown' : 'Jokes shown'}
           />
         </section>
-      </main>
+      </motion.main>
     </div>
   )
 }

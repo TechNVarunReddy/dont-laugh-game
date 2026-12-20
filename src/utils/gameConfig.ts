@@ -3,11 +3,43 @@ import type { ContentItem } from '../data/content'
 export type Difficulty = 'easy' | 'normal' | 'extreme'
 export type DurationSec = 30 | 60 | 120
 export type ContentMode = 'jokes' | 'memes'
+/**
+ * classic: survive the timer. endless: no timer, content speeds up until you crack.
+ * daily: fixed settings + the same joke order for everyone today. versus: two players take turns.
+ */
+export type GameType = 'classic' | 'endless' | 'daily' | 'versus'
 
 export interface GameSettings {
   difficulty: Difficulty
   duration: DurationSec
   mode: ContentMode
+  gameType: GameType
+}
+
+export const GAME_TYPES: Record<GameType, { label: string; description: string }> = {
+  classic: { label: 'Classic', description: 'Survive the timer without smiling.' },
+  endless: { label: 'Endless', description: 'No timer. Jokes come faster and faster until you crack.' },
+  daily: { label: 'Daily', description: "Today's fixed joke set - same for everyone. Normal, 60s." },
+  versus: { label: 'Versus', description: 'Two players, one device. Take turns - longest poker face wins.' },
+}
+
+/** Daily challenge always uses these settings so scores are comparable. */
+export const DAILY_SETTINGS = { difficulty: 'normal', duration: 60, mode: 'jokes' } as const
+
+/** Endless mode: each new item arrives this much sooner, down to the floor. */
+export const ENDLESS_SPEEDUP = 0.88
+export const ENDLESS_MIN_INTERVAL_MS = 4000
+/** Hard cap for an endless run (keeps scores sane). */
+export const ENDLESS_MAX_MS = 30 * 60 * 1000
+
+/** Settings actually used for a game (daily overrides the player's choices). */
+export function effectiveSettings(s: GameSettings): GameSettings {
+  return s.gameType === 'daily' ? { ...s, ...DAILY_SETTINGS } : s
+}
+
+/** Local calendar day, e.g. 2026-12-20 (used to seed the daily challenge). */
+export function todayKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export interface DifficultyConfig {
@@ -61,6 +93,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   difficulty: 'normal',
   duration: 120,
   mode: 'jokes',
+  gameType: 'classic',
 }
 
 /** Neutral-face calibration length (ms of face-visible time). */
@@ -78,8 +111,28 @@ export const FACE_LOST_GRACE_MS = 700
 /** Multiple faces must be present this long before the game auto-pauses. */
 export const MULTI_FACE_GRACE_MS = 900
 
+export interface TimelinePoint {
+  /** ms since round start */
+  t: number
+  /** smoothed smile score 0..1 */
+  s: number
+}
+
+export interface ContentMarker {
+  t: number
+  item: ContentItem
+}
+
 export interface GameResult {
   outcome: 'win' | 'lose'
+  /** Player name for this round (versus mode has two). */
+  player: string
+  /** Smile score over the round, sampled ~4x per second. */
+  timeline: TimelinePoint[]
+  /** When each joke/meme appeared. */
+  markers: ContentMarker[]
+  /** Daily challenge day key, if this was a daily run. */
+  day?: string
   survivedMs: number
   settings: GameSettings
   contentShown: number

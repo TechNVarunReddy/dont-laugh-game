@@ -1,5 +1,5 @@
-import { computePoints, DIFFICULTIES } from './gameConfig'
-import type { Difficulty, DurationSec, GameResult } from './gameConfig'
+import { computePoints, DIFFICULTIES, ENDLESS_MAX_MS } from './gameConfig'
+import type { Difficulty, DurationSec, GameResult, GameType } from './gameConfig'
 
 const KEYS = {
   stats: 'dl.stats.v1',
@@ -68,6 +68,10 @@ export interface LeaderboardEntry {
   date: number
   /** Imported from a friend's challenge link (vs. played on this device). */
   friend: boolean
+  /** Older entries have no gameType: treat them as classic. */
+  gameType?: GameType
+  /** Daily challenge day key. */
+  day?: string
 }
 
 const MAX_ENTRIES = 100
@@ -79,10 +83,12 @@ function saveLeaderboard(entries: LeaderboardEntry[]) {
   write(KEYS.board, entries.sort((a, b) => b.points - a.points).slice(0, MAX_ENTRIES))
 }
 
-export function addLeaderboardEntry(name: string, result: GameResult): LeaderboardEntry {
+export function addLeaderboardEntry(result: GameResult): LeaderboardEntry {
   const entry: LeaderboardEntry = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    name: name.trim() || 'You',
+    name: result.player.trim() || 'You',
+    gameType: result.settings.gameType,
+    day: result.day,
     survivedMs: Math.round(result.survivedMs),
     duration: result.settings.duration,
     difficulty: result.settings.difficulty,
@@ -101,6 +107,7 @@ export function clearLeaderboard() {
 
 // ---------- Friend challenges (shareable links, no server needed) ----------
 export interface Challenge {
+  gameType?: GameType
   name: string
   survivedMs: number
   duration: DurationSec
@@ -112,7 +119,7 @@ const toB64Url = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\
 const fromB64Url = (s: string) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))))
 
 export function buildChallengeUrl(c: Challenge): string {
-  const payload = toB64Url(JSON.stringify({ n: c.name.slice(0, 24), t: Math.round(c.survivedMs), d: c.difficulty, u: c.duration, w: c.won ? 1 : 0 }))
+  const payload = toB64Url(JSON.stringify({ n: c.name.slice(0, 24), t: Math.round(c.survivedMs), d: c.difficulty, u: c.duration, w: c.won ? 1 : 0, g: c.gameType ?? 'classic' }))
   const url = new URL(window.location.href)
   url.search = ''
   url.hash = ''
@@ -123,14 +130,16 @@ export function buildChallengeUrl(c: Challenge): string {
 export function parseChallenge(param: string | null): Challenge | null {
   if (!param) return null
   try {
-    const o = JSON.parse(fromB64Url(param)) as { n?: unknown; t?: unknown; d?: unknown; u?: unknown; w?: unknown }
+    const o = JSON.parse(fromB64Url(param)) as { n?: unknown; t?: unknown; d?: unknown; u?: unknown; w?: unknown; g?: unknown }
+    const gameType: GameType = o.g === 'endless' || o.g === 'daily' ? o.g : 'classic'
     const difficulty = o.d as Difficulty
     const duration = Number(o.u) as DurationSec
     const survivedMs = Number(o.t)
     if (!(difficulty in DIFFICULTIES) || ![30, 60, 120].includes(duration)) return null
-    if (!Number.isFinite(survivedMs) || survivedMs < 0 || survivedMs > duration * 1000) return null
+    const maxMs = gameType === 'endless' ? ENDLESS_MAX_MS : duration * 1000
+    if (!Number.isFinite(survivedMs) || survivedMs < 0 || survivedMs > maxMs) return null
     const name = String(o.n ?? 'A friend').replace(/[<>]/g, '').slice(0, 24) || 'A friend'
-    return { name, survivedMs, duration, difficulty, won: o.w === 1 }
+    return { name, survivedMs, duration, difficulty, won: gameType !== 'endless' && o.w === 1, gameType }
   } catch {
     return null
   }
@@ -140,7 +149,7 @@ export function parseChallenge(param: string | null): Challenge | null {
 export function importChallenge(c: Challenge) {
   const board = loadLeaderboard()
   const exists = board.some(
-    (e) => e.friend && e.name === c.name && e.survivedMs === c.survivedMs && e.difficulty === c.difficulty && e.duration === c.duration,
+    (e) => e.friend && e.name === c.name && e.survivedMs === c.survivedMs && e.difficulty === c.difficulty && (e.gameType ?? 'classic') === (c.gameType ?? 'classic'),
   )
   if (exists) return
   board.push({
@@ -153,6 +162,7 @@ export function importChallenge(c: Challenge) {
     points: computePoints(c.survivedMs, c.difficulty, c.won),
     date: Date.now(),
     friend: true,
+    gameType: c.gameType ?? 'classic',
   })
   saveLeaderboard(board)
 }
@@ -160,5 +170,9 @@ export function importChallenge(c: Challenge) {
 // ---------- Preferences ----------
 export const loadPlayerName = () => read<string>(KEYS.name, '')
 export const savePlayerName = (n: string) => write(KEYS.name, n.slice(0, 24))
+export const loadGlobalOptIn = () => read<boolean>('dl.globalOptIn', true)
+export const saveGlobalOptIn = (on: boolean) => write('dl.globalOptIn', on)
+export const loadVersusNames = () => read<[string, string]>('dl.versusNames', ['Player 1', 'Player 2'])
+export const saveVersusNames = (n: [string, string]) => write('dl.versusNames', n)
 export const loadSoundOn = () => read<boolean>(KEYS.sound, true)
 export const saveSoundOn = (on: boolean) => write(KEYS.sound, on)

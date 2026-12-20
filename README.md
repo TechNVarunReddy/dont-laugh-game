@@ -61,7 +61,7 @@ Bad lighting, a strongly turned head, or a face very far from the camera lowers 
 
 - Live mirrored webcam with landmark overlay; green / yellow / red smile indicator and a "smile lock-in" bar
 - Neutral-face calibration, 3-2-1 countdown, 30 / 60 / 120 s rounds, three difficulties
-- 38 local jokes in 6 categories with a punchline reveal, plus **Meme Mode** (22 original emoji memes). Nothing repeats within a game.
+- 70 local jokes in 6 categories with a punchline reveal and rimshot, plus **Meme Mode** (38 original emoji memes). Nothing repeats within a game.
 - Auto-pause when your face leaves the frame or a second face appears, with auto-resume when only you are back
 - Pause/resume (button or **Space**), camera on/off, fullscreen, sound toggle (Web Audio, nothing plays before you click)
 - Win and lose screens showing the joke that got you, stats, and confetti or laughing-emoji rain
@@ -70,6 +70,33 @@ Bad lighting, a strongly turned head, or a face very far from the camera lowers 
   When a friend opens the link, your score is added to their leaderboard and they get a banner inviting them to beat it. No server needed.
 - Friendly errors for: permission denied, no camera, camera in use, camera unplugged, unsupported/insecure browser, model load failure
 - The camera is always released when you exit, finish, or close the page. You get a warning before closing during a round.
+
+## Game modes
+
+| Mode | How it works |
+|------|--------------|
+| **Classic** | Survive 30 / 60 / 120 s without smiling. Heartbeat sound in the final 10 s. |
+| **Endless** | No timer. Each new joke arrives 12% sooner than the last (down to every 4 s). Survive as long as you can. |
+| **Daily** | Normal difficulty, 60 s, and **the same joke order for everyone today** (seeded by date), so scores are directly comparable. |
+| **Versus** | Two players, one device. Each takes a turn with the same settings. Longer survival wins (tie-break: score, then fewer warnings). |
+| **Practice** | Calibrate and watch your live smile % against the Easy / Normal / Extreme thresholds, plus what the AI "sees". No losing. |
+
+After every round, the **Poker Face Report** charts your smile level over time, marks when each joke appeared,
+grades you (S to D), and names the joke that pushed you closest to cracking. **Save result card** exports a PNG to share.
+
+## Global leaderboard (optional)
+
+Out of the box, scores are stored per device, and friends compare via challenge links. To add a real worldwide leaderboard:
+
+1. Create a free project at https://supabase.com.
+2. In the SQL Editor, run [`supabase.sql`](supabase.sql). It creates the `scores` table with sanity checks and read/insert-only access.
+3. Copy `.env.example` to `.env.local` and fill in your project URL and **anon** key (Project Settings > API).
+   For GitHub Pages, add them as repository secrets and expose them in the build step of `.github/workflows/deploy.yml`.
+4. Rebuild. A **Global** tab appears on the leaderboards, and players can opt out of posting with a checkbox.
+
+Only the player name, score and round settings are sent; never any video or images.
+The anon key is public by design. Because there are no accounts, a determined cheater could post fake scores
+within the limits the SQL checks enforce. That's fine for a fun game, but it isn't tamper-proof.
 
 ## Project structure
 

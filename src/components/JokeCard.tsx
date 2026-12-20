@@ -1,12 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MessageSquareText, Sparkles } from 'lucide-react'
 import type { ContentItem } from '../data/content'
 
 const PUNCHLINE_DELAY_MS = 2200
 
 /** Animated card for a joke (setup -> punchline reveal) or a meme. */
-export default function JokeCard({ item, paused = false }: { item: ContentItem | null; paused?: boolean }) {
+export default function JokeCard({ item, paused = false, onReveal }: { item: ContentItem | null; paused?: boolean; onReveal?: () => void }) {
   return (
     <div className="relative min-h-[220px]">
       <AnimatePresence mode="wait">
@@ -33,7 +33,7 @@ export default function JokeCard({ item, paused = false }: { item: ContentItem |
             transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             className={paused ? 'pointer-events-none blur-md' : ''}
           >
-            {item.kind === 'joke' ? <JokeBody item={item} paused={paused} /> : <MemeBody item={item} />}
+            {item.kind === 'joke' ? <JokeBody item={item} paused={paused} onReveal={onReveal} /> : <MemeBody item={item} />}
           </motion.div>
         )}
       </AnimatePresence>
@@ -41,11 +41,18 @@ export default function JokeCard({ item, paused = false }: { item: ContentItem |
   )
 }
 
-function JokeBody({ item, paused }: { item: Extract<ContentItem, { kind: 'joke' }>; paused: boolean }) {
+function JokeBody({ item, paused, onReveal }: { item: Extract<ContentItem, { kind: 'joke' }>; paused: boolean; onReveal?: () => void }) {
   const [revealed, setRevealed] = useState(false)
+  const onRevealRef = useRef(onReveal)
+  useEffect(() => {
+    onRevealRef.current = onReveal
+  }, [onReveal])
   useEffect(() => {
     if (paused || revealed) return
-    const t = window.setTimeout(() => setRevealed(true), PUNCHLINE_DELAY_MS)
+    const t = window.setTimeout(() => {
+      setRevealed(true)
+      onRevealRef.current?.()
+    }, PUNCHLINE_DELAY_MS)
     return () => window.clearTimeout(t)
   }, [paused, revealed])
   return (

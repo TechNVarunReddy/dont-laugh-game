@@ -1,5 +1,9 @@
 import { motion } from 'framer-motion'
 import {
+  CalendarDays,
+  Gauge,
+  Globe,
+  Infinity as InfinityIcon,
   Brain,
   Camera,
   Flame,
@@ -19,10 +23,11 @@ import type { ReactNode } from 'react'
 import Navbar from '../components/Navbar'
 import SoundToggle from '../components/SoundToggle'
 import DetectionPreview from '../components/DetectionPreview'
-import Leaderboard from '../components/Leaderboard'
+import LeaderboardPanel from '../components/LeaderboardPanel'
 import ShareChallenge from '../components/ShareChallenge'
-import { DIFFICULTIES, DURATIONS, formatTime } from '../utils/gameConfig'
-import type { ContentMode, Difficulty, GameSettings } from '../utils/gameConfig'
+import { DAILY_SETTINGS, DIFFICULTIES, DURATIONS, formatTime, GAME_TYPES, todayKey } from '../utils/gameConfig'
+import { isGlobalEnabled } from '../utils/globalLeaderboard'
+import type { ContentMode, Difficulty, GameSettings, GameType } from '../utils/gameConfig'
 import type { Challenge, LeaderboardEntry, Stats } from '../utils/storage'
 import { getCameraSupportError } from '../hooks/useWebcam'
 
@@ -39,6 +44,18 @@ interface Props {
   soundOn: boolean
   onToggleSound: () => void
   onStart: () => void
+  onPractice: () => void
+  versusNames: [string, string]
+  onVersusNamesChange: (n: [string, string]) => void
+  globalOptIn: boolean
+  onGlobalOptInChange: (on: boolean) => void
+}
+
+const TYPE_ICONS: Record<GameType, ReactNode> = {
+  classic: <Timer size={16} />,
+  endless: <InfinityIcon size={16} />,
+  daily: <CalendarDays size={16} />,
+  versus: <Swords size={16} />,
 }
 
 const DIFF_ICONS: Record<Difficulty, ReactNode> = {
@@ -60,6 +77,11 @@ export default function Home(props: Props) {
   const supportError = getCameraSupportError()
   const winRate = stats.gamesPlayed ? Math.round((stats.wins / stats.gamesPlayed) * 100) : 0
   const bestEntry = leaderboard.find((e) => !e.friend)
+  const type = settings.gameType
+  const daily = type === 'daily'
+  const endless = type === 'endless'
+  const versus = type === 'versus'
+  const dailyDone = leaderboard.find((e) => !e.friend && e.gameType === 'daily' && e.day === todayKey())
 
   return (
     <div className="min-h-screen">
@@ -128,7 +150,33 @@ export default function Home(props: Props) {
             {/* SETTINGS */}
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="glass mt-8 space-y-5 p-5 sm:p-6">
               <div>
-                <p className="label mb-2">Difficulty</p>
+                <p className="label mb-2">Game mode</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(Object.keys(GAME_TYPES) as GameType[]).map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => set({ gameType: t })}
+                      aria-pressed={type === t}
+                      title={GAME_TYPES[t].description}
+                      className={`flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-sm font-semibold transition ${
+                        type === t
+                          ? 'border-fuchsia-400/60 bg-gradient-to-br from-fuchsia-600/30 to-purple-600/20 text-white shadow-[0_0_24px_-6px_rgba(217,70,239,0.7)]'
+                          : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20'
+                      }`}
+                    >
+                      {TYPE_ICONS[t]} {GAME_TYPES[t].label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-slate-400">
+                  {GAME_TYPES[type].description}
+                  {daily && dailyDone && (
+                    <span className="ml-1 text-emerald-300">Today's best: {formatTime(dailyDone.survivedMs)}. Go again to improve it!</span>
+                  )}
+                </p>
+              </div>
+              <div className={daily ? 'pointer-events-none opacity-40' : ''} aria-disabled={daily}>
+                <p className="label mb-2">Difficulty{daily && ` (daily: ${DIFFICULTIES[DAILY_SETTINGS.difficulty].label})`}</p>
                 <div className="grid grid-cols-3 gap-2">
                   {(Object.keys(DIFFICULTIES) as Difficulty[]).map((d) => (
                     <button
@@ -149,9 +197,9 @@ export default function Home(props: Props) {
                   ))}
                 </div>
               </div>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <div>
-                  <p className="label mb-2">Duration</p>
+              <div className={`grid gap-5 sm:grid-cols-2 ${daily ? 'pointer-events-none opacity-40' : ''}`} aria-disabled={daily}>
+                <div className={endless ? 'pointer-events-none opacity-40' : ''} aria-disabled={endless}>
+                  <p className="label mb-2">Duration{endless && ' (endless: no limit)'}</p>
                   <div className="flex gap-1 rounded-2xl bg-white/5 p-1">
                     {DURATIONS.map((d) => (
                       <button
@@ -187,6 +235,32 @@ export default function Home(props: Props) {
                   </div>
                 </div>
               </div>
+              {versus ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[0, 1].map((i) => (
+                    <div key={i}>
+                      <label htmlFor={`vs-${i}`} className="label mb-2 block">
+                        Player {i + 1}
+                      </label>
+                      <div className="relative">
+                        <User size={16} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-500" />
+                        <input
+                          id={`vs-${i}`}
+                          value={props.versusNames[i]}
+                          maxLength={24}
+                          onChange={(e) => {
+                            const n: [string, string] = [...props.versusNames]
+                            n[i] = e.target.value
+                            props.onVersusNamesChange(n)
+                          }}
+                          placeholder={`Player ${i + 1}`}
+                          className="w-full rounded-2xl border border-white/10 bg-white/5 py-2.5 pr-4 pl-10 text-white placeholder:text-slate-500 focus:border-purple-400/60 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
               <div>
                 <label htmlFor="player" className="label mb-2 block">
                   Player name <span className="tracking-normal normal-case text-slate-500">(for the leaderboard)</span>
@@ -203,9 +277,24 @@ export default function Home(props: Props) {
                   />
                 </div>
               </div>
+              )}
+              {isGlobalEnabled && !versus && (
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={props.globalOptIn}
+                    onChange={(e) => props.onGlobalOptInChange(e.target.checked)}
+                    className="h-4 w-4 accent-purple-500"
+                  />
+                  <Globe size={14} className="text-sky-300" /> Post my scores to the global leaderboard (name + score only)
+                </label>
+              )}
 
               <button id="start" onClick={props.onStart} disabled={Boolean(supportError)} className="btn-primary w-full py-4 text-lg">
-                <Play size={20} fill="currentColor" /> Start Challenge
+                <Play size={20} fill="currentColor" /> {versus ? 'Start Versus' : daily ? "Play Today's Challenge" : 'Start Challenge'}
+              </button>
+              <button onClick={props.onPractice} disabled={Boolean(supportError)} className="btn-ghost -mt-2 w-full">
+                <Gauge size={16} /> Practice: test your smile sensitivity first
               </button>
               {supportError ? (
                 <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
@@ -267,8 +356,8 @@ export default function Home(props: Props) {
             <div>
               <h2 className="font-display text-3xl font-bold text-white sm:text-4xl">Leaderboard</h2>
               <p className="mt-2 max-w-2xl text-slate-400">
-                Your scores are saved on this device. Share a challenge link with friends - when they open it, your time is added to their board,
-                and they can send theirs back.
+                Scores are saved on this device{isGlobalEnabled ? ' and posted to the global board' : ''}. Share a challenge link with friends -
+                when they open it, your time is added to their board, and they can send theirs back.
               </p>
             </div>
             {bestEntry && (
@@ -280,12 +369,13 @@ export default function Home(props: Props) {
                   duration: bestEntry.duration,
                   difficulty: bestEntry.difficulty,
                   won: bestEntry.won,
+                  gameType: bestEntry.gameType,
                 }}
               />
             )}
           </div>
           <div className="mt-6">
-            <Leaderboard entries={leaderboard} limit={15} onClear={props.onClearLeaderboard} />
+            <LeaderboardPanel local={leaderboard} limit={15} onClearLocal={props.onClearLeaderboard} />
           </div>
         </section>
       </main>

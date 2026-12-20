@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Crown, Medal, Trash2, Users } from 'lucide-react'
-import { DIFFICULTIES, formatTime } from '../utils/gameConfig'
-import type { DurationSec } from '../utils/gameConfig'
+import { DIFFICULTIES, formatTime, GAME_TYPES, todayKey } from '../utils/gameConfig'
 import type { LeaderboardEntry } from '../utils/storage'
 
 interface Props {
@@ -9,23 +8,32 @@ interface Props {
   highlightId?: string
   limit?: number
   onClear?: () => void
+  emptyText?: string
 }
 
-const FILTERS: Array<{ key: 'all' | DurationSec; label: string }> = [
-  { key: 'all', label: 'All' },
-  { key: 30, label: '30s' },
-  { key: 60, label: '60s' },
-  { key: 120, label: '120s' },
+type FilterKey = 'all' | '30' | '60' | '120' | 'endless' | 'daily'
+
+const FILTERS: Array<{ key: FilterKey; label: string; test: (e: LeaderboardEntry) => boolean }> = [
+  { key: 'all', label: 'All', test: () => true },
+  { key: '30', label: '30s', test: (e) => isTimed(e) && e.duration === 30 },
+  { key: '60', label: '60s', test: (e) => isTimed(e) && e.duration === 60 },
+  { key: '120', label: '120s', test: (e) => isTimed(e) && e.duration === 120 },
+  { key: 'endless', label: 'Endless', test: (e) => e.gameType === 'endless' },
+  { key: 'daily', label: 'Daily (today)', test: (e) => e.gameType === 'daily' && e.day === todayKey() },
 ]
 
-export default function Leaderboard({ entries, highlightId, limit = 10, onClear }: Props) {
-  const [filter, setFilter] = useState<'all' | DurationSec>('all')
-  const rows = useMemo(() => (filter === 'all' ? entries : entries.filter((e) => e.duration === filter)).slice(0, limit), [entries, filter, limit])
+function isTimed(e: LeaderboardEntry) {
+  return e.gameType !== 'endless' && e.gameType !== 'daily'
+}
+
+export default function Leaderboard({ entries, highlightId, limit = 10, onClear, emptyText }: Props) {
+  const [filter, setFilter] = useState<FilterKey>('all')
+  const rows = useMemo(() => entries.filter(FILTERS.find((f) => f.key === filter)!.test).slice(0, limit), [entries, filter, limit])
 
   return (
     <div className="glass overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-5 py-4">
-        <div className="flex gap-1 rounded-xl bg-white/5 p-1">
+        <div className="flex flex-wrap gap-1 rounded-xl bg-white/5 p-1">
           {FILTERS.map((f) => (
             <button
               key={f.key}
@@ -52,7 +60,7 @@ export default function Leaderboard({ entries, highlightId, limit = 10, onClear 
       {rows.length === 0 ? (
         <div className="px-5 py-10 text-center text-sm text-slate-400">
           <Users className="mx-auto mb-2 text-slate-500" />
-          No scores yet. Play a round or open a friend's challenge link to fill this up.
+          {emptyText ?? "No scores yet. Play a round or open a friend's challenge link to fill this up."}
         </div>
       ) : (
         <ol className="divide-y divide-white/5">
@@ -73,7 +81,8 @@ export default function Leaderboard({ entries, highlightId, limit = 10, onClear 
                   {e.id === highlightId && <span className="ml-2 rounded-md bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200 uppercase">new</span>}
                 </p>
                 <p className="text-xs text-slate-500">
-                  {DIFFICULTIES[e.difficulty].label} · {e.duration}s · {e.won ? 'Survived 🏆' : 'Laughed 😂'}
+                  {GAME_TYPES[e.gameType ?? 'classic'].label} · {DIFFICULTIES[e.difficulty].label} · {e.gameType === 'endless' ? '∞' : `${e.duration}s`} ·{' '}
+                  {e.gameType === 'endless' ? 'Cracked 😂' : e.won ? 'Survived 🏆' : 'Laughed 😂'}
                 </p>
               </div>
               <span className="hidden text-right text-sm text-slate-300 tabular-nums sm:block">{formatTime(e.survivedMs)}</span>

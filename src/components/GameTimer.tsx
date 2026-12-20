@@ -4,17 +4,19 @@ interface Props {
   remainingMs: number
   totalMs: number
   running: boolean
+  /** Endless mode: show elapsed time counting up; ring loops every totalMs. */
+  countUp?: boolean
 }
 
 /** Circular countdown ring. */
-export default function GameTimer({ remainingMs, totalMs, running }: Props) {
+export default function GameTimer({ remainingMs, totalMs, running, countUp = false }: Props) {
   const r = 54
   const c = 2 * Math.PI * r
-  const frac = totalMs > 0 ? remainingMs / totalMs : 0
-  const secs = Math.ceil(remainingMs / 1000)
+  const frac = countUp ? (remainingMs % totalMs) / totalMs : totalMs > 0 ? remainingMs / totalMs : 0
+  const secs = countUp ? Math.floor(remainingMs / 1000) : Math.ceil(remainingMs / 1000)
   const mm = Math.floor(secs / 60)
   const ss = String(secs % 60).padStart(2, '0')
-  const urgent = secs <= 10 && running
+  const urgent = !countUp && secs <= 10 && running
   return (
     <div className="relative grid h-36 w-36 shrink-0 place-items-center">
       <svg viewBox="0 0 128 128" className="absolute inset-0 -rotate-90">
@@ -46,7 +48,7 @@ export default function GameTimer({ remainingMs, totalMs, running }: Props) {
         <p className={`font-display text-4xl font-bold tabular-nums ${urgent ? 'text-red-300' : 'text-white'}`}>
           {mm}:{ss}
         </p>
-        <p className="text-[10px] font-semibold tracking-[0.2em] text-slate-400 uppercase">remaining</p>
+        <p className="text-[10px] font-semibold tracking-[0.2em] text-slate-400 uppercase">{countUp ? 'survived' : 'remaining'}</p>
       </motion.div>
     </div>
   )
